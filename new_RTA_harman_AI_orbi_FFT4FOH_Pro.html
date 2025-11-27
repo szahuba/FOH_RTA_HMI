@@ -1,0 +1,477 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>FOH Professional Spectrum Analyzer</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <style>
+    body { background: #23272a; color: #e0e0e0; font-family: 'Segoe UI', Arial, sans-serif; margin: 0; }
+    .container { max-width: 1100px; margin: 40px auto; background: #181a1b; border-radius: 12px; box-shadow: 0 4px 24px rgba(0,0,0,0.7); padding: 32px; }
+    h1 { color: #00a4e3; font-size: 2.2em; margin-bottom: 16px; letter-spacing: 2px; font-weight: 400; text-shadow: 0 2px 8px #0073ae; }
+    .controls, .generator-controls { margin-bottom: 24px; display: flex; gap: 16px; flex-wrap: wrap; }
+    button, select, input[type="number"] { background: #00a4e3; color: #181a1b; border: none; border-radius: 6px; padding: 10px 24px; font-size: 1em; font-weight: bold; cursor: pointer; transition: background 0.2s; box-shadow: 0 2px 6px #0073ae; margin-right: 8px; }
+    button:active { background: #0073ae; }
+    button:disabled { background: #555; color: #aaa; cursor: not-allowed; }
+    select, input[type="number"] { padding: 8px 12px; font-size: 1em; color: #181a1b; background: #00a4e3; border-radius: 6px; border: none; margin-right: 8px; }
+    .status { margin-top: 16px; color: #ff6f61; font-size: 1em; min-height: 1.5em; }
+    .canvas-panel { background: #23272a; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,0.5); padding: 16px; margin-bottom: 24px; position: relative; }
+    .canvas-title { color: #00a4e3; font-size: 1.1em; margin-bottom: 8px; font-weight: 500; text-align: left; }
+    canvas { display: block; width: 100%; height: 300px; background: linear-gradient(180deg, #23272a 0%, #181a1b 100%); border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,0.5); }
+    .marker { position: absolute; pointer-events: none; background: #00a4e3; color: #181a1b; padding: 2px 6px; border-radius: 4px; font-size: 0.9em; font-weight: bold; z-index: 2; box-shadow: 0 1px 4px #0073ae; }
+    .alarm { color: #ff6f61; font-weight: bold; margin-top: 8px; font-size: 1.1em; }
+    .export-btn { background: #00e39a; color: #181a1b; margin-left: 8px; box-shadow: 0 2px 6px #00a46b; }
+    .preset-btn { background: #e3c800; color: #181a1b; margin-left: 8px; box-shadow: 0 2px 6px #a49c00; }
+    .generator-controls label { color: #e0e0e0; font-weight: 500; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>FOH Professional Spectrum Analyzer</h1>
+    <div class="generator-controls">
+      <label>
+        Generator Type:
+        <select id="generatorType">
+          <option value="none">None</option>
+          <option value="single">Single Sine</option>
+          <option value="dual">Dual Sine (IMD)</option>
+          <option value="sweep">Swept Sine</option>
+          <option value="white">White Noise</option>
+          <option value="pink">Pink Noise</option>
+        </select>
+      </label>
+      <label>
+        Freq 1 (Hz): <input type="number" id="freq1" value="1000" min="20" max="20000">
+      </label>
+      <label>
+        Freq 2 (Hz): <input type="number" id="freq2" value="1100" min="20" max="20000">
+      </label>
+      <label>
+        Duration (s): <input type="number" id="duration" value="5" min="1" max="30">
+      </label>
+      <label>
+        Weighting:
+        <select id="weightingType">
+          <option value="none">None</option>
+          <option value="A">A</option>
+          <option value="C">C</option>
+          <option value="Z">Z</option>
+        </select>
+      </label>
+      <button id="playGeneratorBtn">Play Generator</button>
+      <button id="stopGeneratorBtn" disabled>Stop Generator</button>
+    </div>
+    <div class="controls">
+      <button id="startBtn">Start Measurement</button>
+      <button id="stopBtn" disabled>Stop Measurement</button>
+      <label>
+        FFT Size:
+        <select id="fftSize">
+          <option value="1024">1024</option>
+          <option value="2048" selected>2048</option>
+          <option value="4096">4096</option>
+          <option value="8192">8192</option>
+        </select>
+      </label>
+      <label>
+        Alarm Threshold (dB):
+        <input type="number" id="alarmThreshold" value="-10" min="-100" max="0" step="1">
+      </label>
+      <button class="export-btn" id="exportBtn" disabled>Export Data (CSV)</button>
+    </div>
+    <div class="canvas-panel" id="spectrumPanel">
+      <div class="canvas-title">Frequency Spectrum (dB, Log Hz)</div>
+      <canvas id="spectrum"></canvas>
+      <div class="alarm" id="spectrumAlarm"></div>
+    </div>
+    <div class="status" id="status"></div>
+  </div>
+  <script>
+    // UI Elements
+    const startBtn = document.getElementById('startBtn');
+    const stopBtn = document.getElementById('stopBtn');
+    const fftSizeSelect = document.getElementById('fftSize');
+    const alarmThresholdInput = document.getElementById('alarmThreshold');
+    const exportBtn = document.getElementById('exportBtn');
+    const statusDiv = document.getElementById('status');
+    const spectrumAlarmDiv = document.getElementById('spectrumAlarm');
+    const spectrumPanel = document.getElementById('spectrumPanel');
+    const spectrumCanvas = document.getElementById('spectrum');
+    const playGeneratorBtn = document.getElementById('playGeneratorBtn');
+    const stopGeneratorBtn = document.getElementById('stopGeneratorBtn');
+    const generatorTypeSelect = document.getElementById('generatorType');
+    const freq1Input = document.getElementById('freq1');
+    const freq2Input = document.getElementById('freq2');
+    const durationInput = document.getElementById('duration');
+    const weightingTypeSelect = document.getElementById('weightingType');
+
+    // Canvas context
+    let spectrumCtx = spectrumCanvas.getContext('2d');
+    function resizeCanvas() {
+      spectrumCanvas.width = spectrumPanel.offsetWidth - 32;
+      spectrumCanvas.height = 300;
+    }
+    resizeCanvas();
+    window.addEventListener('resize', resizeCanvas);
+
+    // Audio and DSP
+    let audioCtx, analyser, source, stream;
+    let animationId;
+    let markers = [];
+    let alarmActive = false;
+    let spectrumHistory = [];
+    let generatorNodes = [];
+    let weightingFilter = null;
+
+    // Utility
+    function log10(val) { return Math.log(val) / Math.LN10; }
+    function clamp(val, min, max) { return Math.max(min, Math.min(max, val)); }
+
+    // Marker logic
+    function addMarker(x, y, label) {
+      const marker = document.createElement('div');
+      marker.className = 'marker';
+      marker.style.left = `${x}px`;
+      marker.style.top = `${y}px`;
+      marker.textContent = label;
+      spectrumPanel.appendChild(marker);
+      markers.push(marker);
+    }
+    function clearMarkers() {
+      markers.forEach(m => m.remove());
+      markers = [];
+    }
+
+    // Weighting filter approximation (A/C/Z)
+    function createWeightingFilter(type) {
+      if (!audioCtx) return null;
+      const filter = audioCtx.createBiquadFilter();
+      if (type === "A") {
+        filter.type = "highpass";
+        filter.frequency.value = 500; // Approximate A-weighting
+        filter.Q.value = 0.7;
+      } else if (type === "C") {
+        filter.type = "highpass";
+        filter.frequency.value = 31.5; // Approximate C-weighting
+        filter.Q.value = 0.7;
+      } else if (type === "Z") {
+        filter.type = "allpass";
+      } else {
+        return null;
+      }
+      return filter;
+    }
+
+    // Noise generators
+    function createWhiteNoise(duration) {
+      const bufferSize = audioCtx.sampleRate * duration;
+      const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < bufferSize; i++) {
+        data[i] = Math.random() * 2 - 1;
+      }
+      const noise = audioCtx.createBufferSource();
+      noise.buffer = buffer;
+      return noise;
+    }
+    // Pink noise algorithm (simple)
+    function createPinkNoise(duration) {
+      const bufferSize = audioCtx.sampleRate * duration;
+      const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+      const data = buffer.getChannelData(0);
+      let b0=0, b1=0, b2=0, b3=0, b4=0, b5=0, b6=0;
+      for (let i = 0; i < bufferSize; i++) {
+        let white = Math.random() * 2 - 1;
+        b0 = 0.99886 * b0 + white * 0.0555179;
+        b1 = 0.99332 * b1 + white * 0.0750759;
+        b2 = 0.96900 * b2 + white * 0.1538520;
+        b3 = 0.86650 * b3 + white * 0.3104856;
+        b4 = 0.55000 * b4 + white * 0.5329522;
+        b5 = -0.7616 * b5 - white * 0.0168980;
+        data[i] = b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362;
+        data[i] *= 0.11; // (roughly) compensate for gain
+        b6 = white * 0.115926;
+      }
+      const noise = audioCtx.createBufferSource();
+      noise.buffer = buffer;
+      return noise;
+    }
+
+    // Generator logic
+    function playGenerator() {
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      stopGenerator();
+      generatorNodes = [];
+      let type = generatorTypeSelect.value;
+      let freq1 = parseFloat(freq1Input.value);
+      let freq2 = parseFloat(freq2Input.value);
+      let duration = parseFloat(durationInput.value);
+      let weightingType = weightingTypeSelect.value;
+      weightingFilter = createWeightingFilter(weightingType);
+
+      if (type === "single") {
+        let osc = audioCtx.createOscillator();
+        osc.type = "sine";
+        osc.frequency.value = freq1;
+        let gain = audioCtx.createGain();
+        gain.gain.value = 0.2;
+        if (weightingFilter) {
+          osc.connect(weightingFilter).connect(gain).connect(audioCtx.destination);
+        } else {
+          osc.connect(gain).connect(audioCtx.destination);
+        }
+        osc.start();
+        osc.stop(audioCtx.currentTime + duration);
+        generatorNodes.push(osc, gain, weightingFilter);
+      } else if (type === "dual") {
+        let osc1 = audioCtx.createOscillator();
+        let osc2 = audioCtx.createOscillator();
+        osc1.type = osc2.type = "sine";
+        osc1.frequency.value = freq1;
+        osc2.frequency.value = freq2;
+        let gain = audioCtx.createGain();
+        gain.gain.value = 0.2;
+        if (weightingFilter) {
+          osc1.connect(weightingFilter).connect(gain).connect(audioCtx.destination);
+          osc2.connect(weightingFilter).connect(gain).connect(audioCtx.destination);
+        } else {
+          osc1.connect(gain).connect(audioCtx.destination);
+          osc2.connect(gain).connect(audioCtx.destination);
+        }
+        osc1.start();
+        osc2.start();
+        osc1.stop(audioCtx.currentTime + duration);
+        osc2.stop(audioCtx.currentTime + duration);
+        generatorNodes.push(osc1, osc2, gain, weightingFilter);
+      } else if (type === "sweep") {
+        let osc = audioCtx.createOscillator();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(freq1, audioCtx.currentTime);
+        osc.frequency.linearRampToValueAtTime(freq2, audioCtx.currentTime + duration);
+        let gain = audioCtx.createGain();
+        gain.gain.value = 0.2;
+        if (weightingFilter) {
+          osc.connect(weightingFilter).connect(gain).connect(audioCtx.destination);
+        } else {
+          osc.connect(gain).connect(audioCtx.destination);
+        }
+        osc.start();
+        osc.stop(audioCtx.currentTime + duration);
+        generatorNodes.push(osc, gain, weightingFilter);
+      } else if (type === "white") {
+        let noise = createWhiteNoise(duration);
+        let gain = audioCtx.createGain();
+        gain.gain.value = 0.2;
+        if (weightingFilter) {
+          noise.connect(weightingFilter).connect(gain).connect(audioCtx.destination);
+        } else {
+          noise.connect(gain).connect(audioCtx.destination);
+        }
+        noise.start();
+        generatorNodes.push(noise, gain, weightingFilter);
+      } else if (type === "pink") {
+        let noise = createPinkNoise(duration);
+        let gain = audioCtx.createGain();
+        gain.gain.value = 0.2;
+        if (weightingFilter) {
+          noise.connect(weightingFilter).connect(gain).connect(audioCtx.destination);
+        } else {
+          noise.connect(gain).connect(audioCtx.destination);
+        }
+        noise.start();
+        generatorNodes.push(noise, gain, weightingFilter);
+      }
+      playGeneratorBtn.disabled = true;
+      stopGeneratorBtn.disabled = false;
+      setTimeout(stopGenerator, duration * 1000);
+    }
+    function stopGenerator() {
+      generatorNodes.forEach(node => {
+        try { if (node && node.stop) node.stop(); } catch (e) {}
+        try { if (node && node.disconnect) node.disconnect(); } catch (e) {}
+      });
+      generatorNodes = [];
+      playGeneratorBtn.disabled = false;
+      stopGeneratorBtn.disabled = true;
+    }
+    playGeneratorBtn.addEventListener('click', playGenerator);
+    stopGeneratorBtn.addEventListener('click', stopGenerator);
+
+    // Spectrum drawing and measurement
+    function drawSpectrum() {
+      spectrumCtx.clearRect(0, 0, spectrumCanvas.width, spectrumCanvas.height);
+      clearMarkers();
+
+      const bufferLength = analyser.frequencyBinCount;
+      const floatData = new Float32Array(bufferLength);
+      analyser.getFloatFrequencyData(floatData);
+
+      // Frequency axis: logarithmic
+      const minFreq = 20; // Hz
+      const maxFreq = audioCtx.sampleRate / 2; // Nyquist
+      const minLog = log10(minFreq);
+      const maxLog = log10(maxFreq);
+
+      // dB axis: top = 0 dB, bottom = -100 dB
+      const minDb = -100;
+      const maxDb = 0;
+
+      let alarmThreshold = parseFloat(alarmThresholdInput.value);
+      let alarmTriggered = false;
+      let alarmFreq = null;
+
+      for (let i = 0; i < bufferLength; i++) {
+        const freq = i * audioCtx.sampleRate / (2 * bufferLength);
+        if (freq < minFreq) continue;
+        const x = ((log10(freq) - minLog) / (maxLog - minLog)) * spectrumCanvas.width;
+        const dB = floatData[i];
+        const y = spectrumCanvas.height - ((dB - minDb) / (maxDb - minDb)) * spectrumCanvas.height;
+
+        // Draw bar
+        spectrumCtx.fillStyle = `hsl(${180 + (i / bufferLength) * 120}, 80%, 50%)`;
+        spectrumCtx.fillRect(x, y, 2, spectrumCanvas.height - y);
+
+        // Alarm check
+        if (dB > alarmThreshold && !alarmTriggered) {
+          alarmTriggered = true;
+          alarmFreq = Math.round(freq);
+          addMarker(x, y - 24, `ALARM: ${alarmFreq}Hz`);
+        }
+      }
+
+      // Draw axis labels and ticks
+      spectrumCtx.fillStyle = "#e0e0e0";
+      spectrumCtx.font = "14px Segoe UI";
+      spectrumCtx.textAlign = "left";
+      spectrumCtx.fillText("Frequency (Hz, log scale)", 10, spectrumCanvas.height - 10);
+      spectrumCtx.textAlign = "right";
+      spectrumCtx.fillText("dB", spectrumCanvas.width - 10, 20);
+
+      // Frequency ticks
+      spectrumCtx.strokeStyle = "#444";
+      spectrumCtx.lineWidth = 1;
+      spectrumCtx.font = "12px Segoe UI";
+      spectrumCtx.textAlign = "center";
+      const freqTicks = [20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000];
+      for (let f of freqTicks) {
+        if (f > maxFreq) continue;
+        const x = ((log10(f) - minLog) / (maxLog - minLog)) * spectrumCanvas.width;
+        spectrumCtx.beginPath();
+        spectrumCtx.moveTo(x, spectrumCanvas.height - 25);
+        spectrumCtx.lineTo(x, spectrumCanvas.height);
+        spectrumCtx.stroke();
+        spectrumCtx.fillText(f.toString(), x, spectrumCanvas.height - 30);
+      }
+
+      // dB ticks
+      spectrumCtx.textAlign = "right";
+      for (let db = maxDb; db >= minDb; db -= 20) {
+        const y = spectrumCanvas.height - ((db - minDb) / (maxDb - minDb)) * spectrumCanvas.height;
+        spectrumCtx.fillText(db + " dB", spectrumCanvas.width - 10, y);
+        spectrumCtx.strokeStyle = "#333";
+        spectrumCtx.beginPath();
+        spectrumCtx.moveTo(0, y);
+        spectrumCtx.lineTo(spectrumCanvas.width, y);
+        spectrumCtx.stroke();
+      }
+
+      // Alarm display
+      if (alarmTriggered) {
+        spectrumAlarmDiv.textContent = `ALARM: Signal exceeds ${alarmThreshold} dB at ${alarmFreq} Hz`;
+        alarmActive = true;
+      } else {
+        spectrumAlarmDiv.textContent = "";
+        alarmActive = false;
+      }
+
+      // Record spectrum for export
+      spectrumHistory.push([...floatData]);
+
+      animationId = requestAnimationFrame(drawSpectrum);
+    }
+
+    // Start/Stop logic
+    async function startMeasurement() {
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        analyser = audioCtx.createAnalyser();
+        analyser.fftSize = parseInt(fftSizeSelect.value);
+        analyser.smoothingTimeConstant = 0.8;
+        source = audioCtx.createMediaStreamSource(stream);
+        source.connect(analyser);
+
+        startBtn.disabled = true;
+        stopBtn.disabled = false;
+        exportBtn.disabled = false;
+        statusDiv.textContent = "Measuring...";
+
+        spectrumHistory = [];
+        alarmActive = false;
+
+        drawSpectrum();
+      } catch (err) {
+        statusDiv.textContent = "Microphone access denied or unavailable.";
+        startBtn.disabled = false;
+      }
+    }
+
+    function stopMeasurement() {
+      if (animationId) cancelAnimationFrame(animationId);
+      if (audioCtx) audioCtx.close();
+      if (stream) {
+        stream.getTracks().forEach(track => track.stop());
+      }
+      startBtn.disabled = false;
+      stopBtn.disabled = true;
+      exportBtn.disabled = true;
+      statusDiv.textContent = "Stopped.";
+      spectrumAlarmDiv.textContent = "";
+      alarmActive = false;
+      clearMarkers();
+    }
+
+    startBtn.addEventListener('click', startMeasurement);
+    stopBtn.addEventListener('click', stopMeasurement);
+
+    // FFT size change
+    fftSizeSelect.addEventListener('change', () => {
+      if (analyser) {
+        analyser.fftSize = parseInt(fftSizeSelect.value);
+      }
+    });
+
+    // Export CSV
+    exportBtn.addEventListener('click', () => {
+      if (!analyser) return;
+      let csv = "Frame,Frequency (Hz),dB\n";
+      const bufferLength = analyser.frequencyBinCount;
+      for (let frame = 0; frame < spectrumHistory.length; frame++) {
+        for (let i = 0; i < bufferLength; i++) {
+          const freq = i * audioCtx.sampleRate / (2 * bufferLength);
+          csv += `${frame},${freq},${spectrumHistory[frame][i]}\n`;
+        }
+      }
+      const blob = new Blob([csv], {type: "text/csv"});
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = "spectrum.csv";
+      a.click();
+      URL.revokeObjectURL(url);
+    });
+
+    // Marker interaction (click to add marker)
+    spectrumCanvas.addEventListener('click', function(e) {
+      const rect = spectrumCanvas.getBoundingClientRect();
+      const x = e.clientX - rect.left;
+      const bufferLength = analyser.frequencyBinCount;
+      const minFreq = 20;
+      const maxFreq = audioCtx.sampleRate / 2;
+      const minLog = log10(minFreq);
+      const maxLog = log10(maxFreq);
+      const freq = Math.round(Math.pow(10, minLog + (x / spectrumCanvas.width) * (maxLog - minLog)));
+      addMarker(x, 10, `Marker: ${freq}Hz`);
+    });
+  </script>
+</body>
+</html>
